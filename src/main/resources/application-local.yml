@@ -1,0 +1,25 @@
+# Local run only: docker compose up -d, then
+#   mvn spring-boot:run -Dspring-boot.run.profiles=local
+# Accepts HS256 test tokens signed with the secret below instead of the auth service's keys, so the Postman
+# collection can make its own admin tokens. Also loads sample products (db/local). Never use this profile in EKS.
+# Host ports match docker-compose.yml, which keeps 5432 and 6379 free for order-service's own containers.
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/catalogdb}
+    username: catalog_user
+    password: ${DB_PASSWORD:catalog_local_pw}
+  flyway:
+    locations: classpath:db/migration,classpath:db/local
+  data:
+    redis:
+      port: ${REDIS_PORT:6380}
+
+app:
+  security:
+    local-hmac-secret: ${LOCAL_JWT_SECRET:local-dev-secret-change-me-0123456789abcdef}
+  topics:
+    partitions: 1
+
+logging:
+  level:
+    com.ecommerce.catalogservice: DEBUG

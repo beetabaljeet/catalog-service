@@ -1,0 +1,52 @@
+# Local dependencies for catalog-service: Postgres (Catalog DB), Redis (product and stock cache),
+# OpenSearch (browsing and search) and a single Kafka broker.
+#   docker compose up -d
+#   mvn spring-boot:run -Dspring-boot.run.profiles=local
+# Postgres and Redis use host ports 5433 and 6380, so order-service's containers can run next to these.
+# If order-service's compose file already runs Kafka on 9092, leave Kafka out so both services share one broker:
+#   docker compose up -d postgres redis opensearch
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: catalog-service-postgres
+    environment:
+      POSTGRES_DB: catalogdb
+      POSTGRES_USER: catalog_user
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-catalog_local_pw}
+    ports:
+      - "${DB_PORT:-5433}:5432"
+    volumes:
+      - catalog-service-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catalog_user -d catalogdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: catalog-service-redis
+    ports:
+      - "${REDIS_PORT:-6380}:6379"
+
+  opensearch:
+    image: opensearchproject/opensearch:2.18.0
+    container_name: catalog-service-opensearch
+    environment:
+      discovery.type: single-node
+      # Local only: no TLS or login. The AWS OpenSearch Service domain in EKS uses both.
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+
+  kafka:
+    # KRaft mode, no ZooKeeper. Listens on and advertises localhost:9092.
+    image: apache/kafka:3.8.1
+    container_name: catalog-service-kafka
+    ports:
+      - "9092:9092"
+
+volumes:
+  catalog-service-pgdata:

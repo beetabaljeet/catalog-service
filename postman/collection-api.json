@@ -1,0 +1,512 @@
+{
+  "info": {
+    "name": "catalog-service",
+    "description": "catalog-service on port 8082. Public browsing needs no token. The admin folder sends a bearer token; with useLocalToken=true (local profile) the collection makes an HS256 token with the catalog.admin scope itself. Against a real environment, set useLocalToken to false and put a token from the auth service in accessToken. Run the admin folder top to bottom: Create product saves newProductId for the requests after it.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Makes an HS256 test token for the 'local' profile. Against a real environment,",
+          "// set accessToken yourself and set useLocalToken to false.",
+          "if (pm.collectionVariables.get('useLocalToken') !== 'true') { return; }",
+          "function b64url(words) {",
+          "  return CryptoJS.enc.Base64.stringify(words).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');",
+          "}",
+          "const now = Math.floor(Date.now() / 1000);",
+          "const header = { alg: 'HS256', typ: 'JWT' };",
+          "const payload = { sub: pm.collectionVariables.get('adminUserId'), scope: pm.collectionVariables.get('tokenScope') || '',",
+          "                  iat: now, exp: now + 3600 };",
+          "const unsigned = b64url(CryptoJS.enc.Utf8.parse(JSON.stringify(header))) + '.' +",
+          "                 b64url(CryptoJS.enc.Utf8.parse(JSON.stringify(payload)));",
+          "const sig = b64url(CryptoJS.HmacSHA256(unsigned, pm.collectionVariables.get('localJwtSecret')));",
+          "pm.collectionVariables.set('accessToken', unsigned + '.' + sig);"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "catalogBaseUrl",
+      "value": "http://localhost:8082"
+    },
+    {
+      "key": "adminUserId",
+      "value": "admin-1"
+    },
+    {
+      "key": "tokenScope",
+      "value": "catalog.admin"
+    },
+    {
+      "key": "useLocalToken",
+      "value": "true"
+    },
+    {
+      "key": "localJwtSecret",
+      "value": "local-dev-secret-change-me-0123456789abcdef"
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "newProductId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "public browsing (no token)",
+      "item": [
+        {
+          "name": "Health (readiness)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{catalogBaseUrl}}/actuator/health/readiness",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List products in a category",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{catalogBaseUrl}}/products?category=cereal&page=0&size=20",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('has products', () => pm.expect(body.content.length).to.be.above(0));",
+                  "pm.test('sorted by title', () => pm.expect(body.content[0].title <= body.content[body.content.length - 1].title).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Search",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{catalogBaseUrl}}/search?q=wheat",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('finds wheat cereals', () => pm.expect(pm.response.json().content.map(p => p.id)).to.include('weetabix'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Product page",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{catalogBaseUrl}}/products/weetabix",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test('has price and stock hint', () => { pm.expect(p.price).to.eql(9.98); pm.expect(p.stockStatus).to.be.oneOf(['IN_STOCK','LOW_STOCK','OUT_OF_STOCK']); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Stock hints",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{catalogBaseUrl}}/stock?ids=weetabix,cornflakes,no-such-item",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test('unknown ids are left out', () => pm.expect(s.map(x => x.catalogItemId)).to.eql(['weetabix', 'cornflakes']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown product is 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{catalogBaseUrl}}/products/no-such-item",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admin (catalog.admin scope)",
+      "item": [
+        {
+          "name": "Create product without a token is 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{catalogBaseUrl}}/products",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"never-created\",\n  \"title\": \"Nope\",\n  \"category\": \"cereal\",\n  \"price\": 1.0,\n  \"availableQuantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create product",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{catalogBaseUrl}}/products",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{newProductId}}\",\n  \"title\": \"Granola\",\n  \"description\": \"Crunchy oat clusters with honey\",\n  \"category\": \"cereal\",\n  \"price\": 5.49,\n  \"availableQuantity\": 20\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Location header', () => pm.expect(pm.response.headers.get('Location')).to.include('/products/' + pm.collectionVariables.get('newProductId')));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('newProductId', 'granola-' + Date.now());"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create the same product again is 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{catalogBaseUrl}}/products",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{newProductId}}\",\n  \"title\": \"Granola\",\n  \"category\": \"cereal\",\n  \"price\": 5.49,\n  \"availableQuantity\": 20\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Change price and details",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{catalogBaseUrl}}/products/{{newProductId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Honey Granola\",\n  \"description\": \"Crunchy oat clusters with honey\",\n  \"category\": \"cereal\",\n  \"price\": 5.99,\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('new price', () => pm.expect(pm.response.json().price).to.eql(5.99));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add stock (delivery of 5)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{catalogBaseUrl}}/products/{{newProductId}}/stock",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"adjustBy\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('20 + 5 = 25', () => pm.expect(pm.response.json().availableQuantity).to.eql(25));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Remove more stock than there is is 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{catalogBaseUrl}}/products/{{newProductId}}/stock",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"adjustBy\": -100\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Set stock after a stock take",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{catalogBaseUrl}}/products/{{newProductId}}/stock",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"availableQuantity\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('out of stock', () => pm.expect(pm.response.json().status).to.eql('OUT_OF_STOCK'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "New product page shows out of stock",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{catalogBaseUrl}}/products/{{newProductId}}",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('stock hint updated', () => pm.expect(pm.response.json().stockStatus).to.eql('OUT_OF_STOCK'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rebuild the search index",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{catalogBaseUrl}}/admin/search-index/rebuild"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200, or 503 when OpenSearch is not running', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

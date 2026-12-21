@@ -1,0 +1,101 @@
+server:
+  port: ${SERVER_PORT:8082}
+  shutdown: graceful
+
+spring:
+  application:
+    name: catalog-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/catalogdb}
+    username: ${DB_USERNAME:catalog_user}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema (db/migration); Hibernate only checks that the entities match it.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 500ms
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      # The outbox stores each event as JSON text, so the relay sends strings.
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        max.block.ms: ${KAFKA_MAX_BLOCK_MS:3000}
+    consumer:
+      group-id: ${KAFKA_CONSUMER_GROUP:catalog-service}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Public keys of the auth service, only needed for the admin calls. Spring picks the key by the token's
+          # kid and caches the set. Also set SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI to check the issuer.
+          jwk-set-uri: ${AUTH_JWKS_URI:http://auth-service/.well-known/jwks.json}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        # Kubernetes sends traffic only when Catalog DB is reachable. Redis and OpenSearch have a database fallback,
+        # so they are left out.
+        readiness:
+          include: readinessState,db
+
+app:
+  outbox:
+    poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:500}
+    batch-size: ${OUTBOX_BATCH_SIZE:100}
+    retention: ${OUTBOX_RETENTION:7d}
+    cleanup-cron: ${OUTBOX_CLEANUP_CRON:0 0 3 * * *}
+  cache:
+    product-ttl: ${PRODUCT_CACHE_TTL:10m}
+    stock-ttl: ${STOCK_CACHE_TTL:1h}
+    low-stock-threshold: ${LOW_STOCK_THRESHOLD:5}
+  search:
+    enabled: ${SEARCH_ENABLED:true}
+    # In AWS this is the OpenSearch Service domain endpoint.
+    base-url: ${OPENSEARCH_URL:http://localhost:9200}
+    index: ${OPENSEARCH_INDEX:catalog-items}
+    connect-timeout: ${OPENSEARCH_CONNECT_TIMEOUT:1s}
+    read-timeout: ${OPENSEARCH_READ_TIMEOUT:2s}
+  topics:
+    # Event contracts: docs/event-contracts.md
+    order-created: ${ORDER_CREATED_TOPIC:order.created}
+    order-status-changed: ${ORDER_STATUS_CHANGED_TOPIC:order.status-changed}
+    item-reserved: ${ITEM_RESERVED_TOPIC:item.reserved}
+    item-rejected: ${ITEM_REJECTED_TOPIC:item.rejected}
+    item-updated: ${ITEM_UPDATED_TOPIC:item.updated}
+    partitions: ${CATALOG_TOPIC_PARTITIONS:3}
+    replicas: ${CATALOG_TOPIC_REPLICAS:1}
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{correlationId:-}]"
+  level:
+    root: ${LOG_LEVEL:INFO}
