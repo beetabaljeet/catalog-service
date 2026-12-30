@@ -48,9 +48,14 @@ spring:
     oauth2:
       resourceserver:
         jwt:
-          # Public keys of the auth service, only needed for the admin calls. Spring picks the key by the token's
-          # kid and caches the set. Also set SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI to check the issuer.
-          jwk-set-uri: ${AUTH_JWKS_URI:http://auth-service/.well-known/jwks.json}
+          # Keycloak realm "shop", only needed for the admin calls. Spring reads the realm's OpenID configuration
+          # from here on the first request that brings a token, fetches its public keys (jwks_uri, picked by the
+          # token's kid) and checks that each token's iss is exactly this value. It must match the address the app
+          # signed in at.
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/shop}
+          # Only when this service reaches Keycloak by another name than the one in iss (Docker, Kubernetes):
+          # keep issuer-uri as above and also set SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI, for example
+          # http://keycloak:8080/realms/shop/protocol/openid-connect/certs, so the keys are fetched by that name.
 
 management:
   endpoints:
@@ -68,6 +73,10 @@ management:
           include: readinessState,db
 
 app:
+  security:
+    # Keycloak realm role for product, price and stock changes (realm_access.roles -> ROLE_admin). Same role as
+    # the api-gateway.
+    admin-role: ${ADMIN_ROLE:admin}
   outbox:
     poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:500}
     batch-size: ${OUTBOX_BATCH_SIZE:100}

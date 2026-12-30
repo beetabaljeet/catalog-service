@@ -109,7 +109,7 @@ class ProductControllerTest {
     }
 
     @Test
-    void changesNeedATokenWithTheAdminScope() throws Exception {
+    void changesNeedATokenWithTheAdminRole() throws Exception {
         mvc.perform(post("/products").contentType(MediaType.APPLICATION_JSON).content(NEW_PRODUCT))
                 .andExpect(status().isUnauthorized());
         mvc.perform(post("/products").with(jwt()).contentType(MediaType.APPLICATION_JSON).content(NEW_PRODUCT))
@@ -178,6 +178,6 @@ class ProductControllerTest {
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor admin() {
-        return jwt().authorities(new SimpleGrantedAuthority(SecurityConfig.ADMIN_AUTHORITY));
+        return jwt().authorities(new SimpleGrantedAuthority("ROLE_admin"));
     }
 }

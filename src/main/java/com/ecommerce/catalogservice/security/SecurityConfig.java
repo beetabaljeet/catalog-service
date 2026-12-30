@@ -1,16 +1,12 @@
 package com.ecommerce.catalogservice.security;
 
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
@@ -18,19 +14,18 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
-import javax.crypto.spec.SecretKeySpec;
-import java.nio.charset.StandardCharsets;
-
 /**
  * Browsing is public: GET /products, /products/{id}, /search and /stock need no token, so guests can shop before
- * they log in. Changing items, prices or stock needs an access token from the auth service with the
- * catalog.admin scope. Spring checks its signature with the public keys at the auth service's JWKS address
- * (spring.security.oauth2.resourceserver.jwt.jwk-set-uri), picking the key by the token's kid.
+ * they log in. Changing items, prices or stock needs a Keycloak access token from realm {@code shop} whose user has
+ * the realm role {@code admin} ({@code app.security.admin-role}), the same rule as the api-gateway. Spring checks the
+ * token's RS256 signature with the realm's public keys (found through
+ * {@code spring.security.oauth2.resourceserver.jwt.issuer-uri}, key picked by kid), its expiry, and that {@code iss} is
+ * that realm. Realm roles ({@code realm_access.roles}) become {@code ROLE_<role>} and scopes stay
+ * {@code SCOPE_<scope>}, see {@link KeycloakRealmRoleConverter}. The old scope {@code catalog.admin} no longer counts.
  */
 @Configuration
+@EnableConfigurationProperties(SecurityProperties.class)
 public class SecurityConfig {
-
-    public static final String ADMIN_AUTHORITY = "SCOPE_catalog.admin";
 
     static final RequestMatcher PUBLIC_READS = new OrRequestMatcher(
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/products"),
@@ -39,21 +34,22 @@ public class SecurityConfig {
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/stock"));
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityProperties props) throws Exception {
+        String admin = props.adminRole();
         http
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/actuator/health/**", "/actuator/health", "/actuator/info").permitAll()
                         .requestMatchers(PUBLIC_READS).permitAll()
-                        .requestMatchers(HttpMethod.POST, "/products").hasAuthority(ADMIN_AUTHORITY)
-                        .requestMatchers(HttpMethod.PUT, "/products/*").hasAuthority(ADMIN_AUTHORITY)
-                        .requestMatchers(HttpMethod.PATCH, "/products/*/stock").hasAuthority(ADMIN_AUTHORITY)
-                        .requestMatchers(HttpMethod.POST, "/admin/**").hasAuthority(ADMIN_AUTHORITY)
+                        .requestMatchers(HttpMethod.POST, "/products").hasRole(admin)
+                        .requestMatchers(HttpMethod.PUT, "/products/*").hasRole(admin)
+                        .requestMatchers(HttpMethod.PATCH, "/products/*/stock").hasRole(admin)
+                        .requestMatchers(HttpMethod.POST, "/admin/**").hasRole(admin)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .bearerTokenResolver(publicReadsIgnoreTokens())
-                        .jwt(Customizer.withDefaults()));
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(keycloakAuthenticationConverter())));
         return http.build();
     }
 
@@ -66,14 +62,9 @@ public class SecurityConfig {
         return request -> PUBLIC_READS.matches(request) ? null : delegate.resolve(request);
     }
 
-    /**
-     * Local development only: accept HS256 tokens signed with a shared secret, so you can run the service and the
-     * Postman collection without an auth service. Never enable the "local" profile in EKS.
-     */
-    @Bean
-    @Profile("local")
-    JwtDecoder localJwtDecoder(@Value("${app.security.local-hmac-secret}") String secret) {
-        SecretKeySpec key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-        return NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
+    static JwtAuthenticationConverter keycloakAuthenticationConverter() {
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        converter.setJwtGrantedAuthoritiesConverter(new KeycloakRealmRoleConverter());
+        return converter;
     }
 }

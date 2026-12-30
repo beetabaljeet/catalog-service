@@ -27,7 +27,7 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.util.List;
 
-/** Public browsing (no token) and admin changes (catalog.admin scope). See SecurityConfig. */
+/** Public browsing (no token) and admin changes (Keycloak realm role admin). See SecurityConfig. */
 @RestController
 public class ProductController {
 

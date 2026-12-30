@@ -5,7 +5,6 @@ import com.ecommerce.catalogservice.messaging.CatalogEvents;
 import com.ecommerce.catalogservice.model.ReservationStatus;
 import com.ecommerce.catalogservice.repository.CatalogItemRepository;
 import com.ecommerce.catalogservice.repository.StockReservationRepository;
-import com.ecommerce.catalogservice.security.SecurityConfig;
 import com.ecommerce.catalogservice.service.StockReservationService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -277,6 +276,6 @@ class CatalogFlowIT {
     }
 
     private static org.springframework.test.web.servlet.request.RequestPostProcessor admin() {
-        return jwt().authorities(new SimpleGrantedAuthority(SecurityConfig.ADMIN_AUTHORITY));
+        return jwt().authorities(new SimpleGrantedAuthority("ROLE_admin"));
     }
 }

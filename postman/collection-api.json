@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "catalog-service",
-    "description": "catalog-service on port 8082. Public browsing needs no token. The admin folder sends a bearer token; with useLocalToken=true (local profile) the collection makes an HS256 token with the catalog.admin scope itself. Against a real environment, set useLocalToken to false and put a token from the auth service in accessToken. Run the admin folder top to bottom: Create product saves newProductId for the requests after it.",
+    "description": "catalog-service on port 8082 with Keycloak tokens (realm shop on {{keycloakUrl}}, started from the api-gateway repo). Public browsing needs no token. The admin folder signs in as admin1, who has the realm role admin: the collection's pre-request script gets admin1's token from Keycloak with the password grant (local testing only). Against a real environment, set useKeycloak to false and put an admin's token in accessToken. Run the admin folder top to bottom: Create product saves newProductId for the requests after it. Set catalogBaseUrl to http://localhost:8090 to go through the api-gateway; the paths are the same.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -20,20 +20,41 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "// Makes an HS256 test token for the 'local' profile. Against a real environment,",
-          "// set accessToken yourself and set useLocalToken to false.",
-          "if (pm.collectionVariables.get('useLocalToken') !== 'true') { return; }",
-          "function b64url(words) {",
-          "  return CryptoJS.enc.Base64.stringify(words).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');",
-          "}",
+          "// Gets a Keycloak access token for keycloakUser (realm shop, client shop-poc, password grant) and keeps it in",
+          "// accessToken until shortly before it expires. The password grant is for local testing only: the shop-poc client",
+          "// in the api-gateway's keycloak/shop-realm.json allows it. Against a real environment set useKeycloak to false",
+          "// and put a token from the app's sign-in in accessToken.",
+          "if (pm.collectionVariables.get('useKeycloak') !== 'true') { return; }",
+          "const user = pm.collectionVariables.get('keycloakUser');",
           "const now = Math.floor(Date.now() / 1000);",
-          "const header = { alg: 'HS256', typ: 'JWT' };",
-          "const payload = { sub: pm.collectionVariables.get('adminUserId'), scope: pm.collectionVariables.get('tokenScope') || '',",
-          "                  iat: now, exp: now + 3600 };",
-          "const unsigned = b64url(CryptoJS.enc.Utf8.parse(JSON.stringify(header))) + '.' +",
-          "                 b64url(CryptoJS.enc.Utf8.parse(JSON.stringify(payload)));",
-          "const sig = b64url(CryptoJS.HmacSHA256(unsigned, pm.collectionVariables.get('localJwtSecret')));",
-          "pm.collectionVariables.set('accessToken', unsigned + '.' + sig);"
+          "if (pm.collectionVariables.get('accessToken') && pm.collectionVariables.get('tokenUser') === user &&",
+          "    Number(pm.collectionVariables.get('tokenExpiresAt') || 0) > now + 30) { return; }",
+          "pm.sendRequest({",
+          "  url: pm.collectionVariables.get('keycloakUrl') + '/realms/shop/protocol/openid-connect/token',",
+          "  method: 'POST',",
+          "  header: { 'Content-Type': 'application/x-www-form-urlencoded' },",
+          "  body: { mode: 'urlencoded', urlencoded: [",
+          "    { key: 'grant_type', value: 'password' },",
+          "    { key: 'client_id', value: 'shop-poc' },",
+          "    { key: 'username', value: user },",
+          "    { key: 'password', value: pm.collectionVariables.get('keycloakPassword') },",
+          "    { key: 'scope', value: 'openid' }",
+          "  ] }",
+          "}, (err, res) => {",
+          "  if (err || res.code !== 200) {",
+          "    console.error('Keycloak token request failed', err || res.code + ' ' + res.text());",
+          "    return;",
+          "  }",
+          "  const body = res.json();",
+          "  pm.collectionVariables.set('accessToken', body.access_token);",
+          "  pm.collectionVariables.set('tokenUser', user);",
+          "  pm.collectionVariables.set('tokenExpiresAt', String(now + body.expires_in));",
+          "  // The token's sub is the customer id the services use.",
+          "  if (pm.collectionVariables.has('customerId')) {",
+          "    const payload = JSON.parse(atob(body.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));",
+          "    pm.collectionVariables.set('customerId', payload.sub);",
+          "  }",
+          "});"
         ]
       }
     }
@@ -44,27 +65,35 @@
       "value": "http://localhost:8082"
     },
     {
-      "key": "adminUserId",
-      "value": "admin-1"
-    },
-    {
-      "key": "tokenScope",
-      "value": "catalog.admin"
-    },
-    {
-      "key": "useLocalToken",
-      "value": "true"
-    },
-    {
-      "key": "localJwtSecret",
-      "value": "local-dev-secret-change-me-0123456789abcdef"
-    },
-    {
       "key": "accessToken",
       "value": ""
     },
     {
       "key": "newProductId",
+      "value": ""
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8180"
+    },
+    {
+      "key": "keycloakUser",
+      "value": "admin1"
+    },
+    {
+      "key": "keycloakPassword",
+      "value": "admin1"
+    },
+    {
+      "key": "useKeycloak",
+      "value": "true"
+    },
+    {
+      "key": "tokenUser",
+      "value": ""
+    },
+    {
+      "key": "tokenExpiresAt",
       "value": ""
     }
   ],
@@ -215,7 +244,7 @@
       ]
     },
     {
-      "name": "admin (catalog.admin scope)",
+      "name": "admin (Keycloak token for admin1, realm role admin)",
       "item": [
         {
           "name": "Create product without a token is 401",
