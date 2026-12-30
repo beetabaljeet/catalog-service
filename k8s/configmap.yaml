@@ -8,6 +8,9 @@ data:
   REDIS_HOST: catalog-cache.example.internal                            # ElastiCache endpoint
   OPENSEARCH_URL: https://catalog-search.example.internal               # OpenSearch Service domain
   KAFKA_BOOTSTRAP_SERVERS: kafka-0.kafka:9092,kafka-1.kafka:9092,kafka-2.kafka:9092
-  AUTH_JWKS_URI: http://auth-service/.well-known/jwks.json
+  # Keycloak realm, exactly as it appears in the tokens' iss (the address the app signs in at).
+  KEYCLOAK_ISSUER_URI: https://auth.example.com/realms/shop
+  # Optional: fetch the realm's keys from Keycloak inside the cluster instead of the public address.
+  # SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI: http://keycloak.auth.svc.cluster.local:8080/realms/shop/protocol/openid-connect/certs
   CATALOG_TOPIC_PARTITIONS: "6"
   CATALOG_TOPIC_REPLICAS: "3"
